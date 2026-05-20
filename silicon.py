@@ -1,37 +1,23 @@
 # silicon.py
 """
-SiliconFlow provider.
-Handles chat completions (text + vision) and image generation.
-
-Changes from original:
-  - Removed module-level raise so the app starts even without the key
-    (router.py checks is_available() before routing here).
-  - Added explicit timeouts so requests don't hang forever.
-  - raise_for_status() added to streaming path too.
-  - Typed return / yield properly so mypy is happy.
+SiliconFlow provider — chat completions (text + vision) and image generation.
 """
 
 import os
-import base64
 import logging
 import httpx
 from dotenv import load_dotenv
 
 load_dotenv()
-
 logger = logging.getLogger(__name__)
 
-API_KEY = os.getenv("SILICON_API_KEY")
-
+API_KEY    = os.getenv("SILICON_API_KEY")
 BASE_CHAT  = "https://api.siliconflow.com/v1/chat/completions"
 BASE_IMAGE = "https://api.siliconflow.com/v1/images/generations"
-
-# Default image-gen model — used in main.py for the response label too
-IMAGE_GEN_MODEL = "qwen-qwen-image"
+IMAGE_GEN_MODEL = "black-forest-labs/FLUX.1-schnell"
 
 
 def is_available() -> bool:
-    """Return True if a SiliconFlow API key is configured."""
     return bool(API_KEY)
 
 
@@ -44,49 +30,40 @@ def _headers() -> dict:
 
 async def silicon_chat(model: str, messages: list, stream: bool = False):
     """
-    Call SiliconFlow chat endpoint.
-    If stream=True  -> async-generator that yields SSE text chunks.
-    If stream=False -> returns the full JSON response dict.
-
-    Raises httpx.HTTPStatusError on non-2xx responses (caller handles).
+    stream=True  → async-generator yielding SSE text chunks
+    stream=False → coroutine returning full JSON response dict
     """
     if not API_KEY:
         raise RuntimeError("SILICON_API_KEY is not set")
 
-    payload = {
-        "model": model,
-        "messages": messages,
-        "stream": stream,
-    }
+    if stream:
+        return _silicon_stream(model, messages)
+    else:
+        return await _silicon_sync(model, messages)
 
+
+async def _silicon_sync(model: str, messages: list) -> dict:
+    payload = {"model": model, "messages": messages, "stream": False}
     async with httpx.AsyncClient(timeout=120) as client:
-        if stream:
-            async with client.stream(
-                "POST", BASE_CHAT, json=payload, headers=_headers()
-            ) as resp:
-                resp.raise_for_status()
-                async for chunk in resp.aiter_text():
-                    yield chunk
-        else:
-            resp = await client.post(BASE_CHAT, json=payload, headers=_headers())
+        resp = await client.post(BASE_CHAT, json=payload, headers=_headers())
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def _silicon_stream(model: str, messages: list):
+    payload = {"model": model, "messages": messages, "stream": True}
+    async with httpx.AsyncClient(timeout=120) as client:
+        async with client.stream("POST", BASE_CHAT, json=payload, headers=_headers()) as resp:
             resp.raise_for_status()
-            return resp.json()
+            async for chunk in resp.aiter_text():
+                yield chunk
 
 
-async def silicon_image(prompt: str, style: str = None):
-    """
-    Call SiliconFlow image generation endpoint.
-    Returns the full JSON response (URLs or base64 depending on SiliconFlow's reply).
-
-    Raises httpx.HTTPStatusError on non-2xx responses (caller handles).
-    """
+async def silicon_image(prompt: str, style: str = None) -> dict:
     if not API_KEY:
         raise RuntimeError("SILICON_API_KEY is not set")
 
-    payload: dict = {
-        "model": IMAGE_GEN_MODEL,
-        "prompt": prompt,
-    }
+    payload = {"model": IMAGE_GEN_MODEL, "prompt": prompt}
     if style:
         payload["style"] = style
 
