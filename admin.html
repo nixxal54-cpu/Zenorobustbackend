@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zeno Infrastructure | Admin</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --bg: #000000;
+            --fg: #ffffff;
+            --border: #1a1a1a;
+            --border2: #262626;
+            --muted: #666666;
+            --hover: #0a0a0a;
+            --accent: #ffffff;
+            --green: #22c55e;
+            --yellow: #eab308;
+            --red: #ef4444;
+        }
+        * { box-sizing: border-box; }
+        body {
+            background-color: var(--bg);
+            color: var(--fg);
+            font-family: 'IBM Plex Sans', sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        .mono { font-family: 'IBM Plex Mono', monospace; }
+        ::-webkit-scrollbar { width: 3px; height: 3px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 2px; }
+
+        /* Tier card */
+        .tier-card {
+            border: 1px solid var(--border);
+            background: #050505;
+            transition: border-color 0.15s;
+        }
+        .tier-card:hover { border-color: var(--border2); }
+        .tier-card.saving { border-color: #333; }
+        .tier-card.saved { border-color: var(--green); }
+
+        /* Select styling */
+        select {
+            background: #0a0a0a;
+            border: 1px solid #222;
+            color: #fff;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 11px;
+            appearance: none;
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23666' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+            background-repeat: no-repeat;
+            background-position: right 10px center;
+            padding-right: 32px;
+            cursor: pointer;
+            transition: border-color 0.15s;
+        }
+        select:focus { outline: none; border-color: #444; }
+        select:hover { border-color: #333; }
+
+        textarea {
+            background: #000;
+            color: #fff;
+            border: none;
+            font-family: 'IBM Plex Mono', monospace;
+            resize: none;
+            outline: none;
+            line-height: 1.7;
+        }
+
+        /* Status dot */
+        .dot { width: 6px; height: 6px; border-radius: 50%; }
+        .dot-green { background: var(--green); animation: pulse-green 2s infinite; }
+        @keyframes pulse-green {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.4; }
+        }
+
+        th {
+            border-bottom: 1px solid var(--border);
+            font-weight: 500;
+            color: var(--muted);
+            font-size: 10px;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            padding: 10px 0;
+        }
+        td {
+            border-bottom: 1px solid #0d0d0d;
+            padding: 10px 0;
+            font-size: 12px;
+        }
+        tr:hover td { background: #070707; }
+
+        /* Toast */
+        #toast {
+            position: fixed;
+            bottom: 24px;
+            right: 24px;
+            padding: 10px 18px;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 11px;
+            border: 1px solid #2a2a2a;
+            background: #111;
+            color: #fff;
+            opacity: 0;
+            transform: translateY(8px);
+            transition: all 0.2s ease;
+            z-index: 9999;
+            pointer-events: none;
+        }
+        #toast.show { opacity: 1; transform: translateY(0); }
+        #toast.error { border-color: var(--red); color: var(--red); }
+        #toast.success { border-color: var(--green); color: var(--green); }
+
+        /* Tab active indicator */
+        .tab-active { border-bottom: 2px solid #fff; color: #fff; }
+        .tab-inactive { border-bottom: 2px solid transparent; color: var(--muted); }
+        .tab-inactive:hover { color: #ccc; }
+
+        /* Provider badge */
+        .badge {
+            display: inline-block;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: 9px;
+            padding: 1px 6px;
+            border: 1px solid #222;
+            color: var(--muted);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+        .badge-groq { border-color: #1e3a1e; color: #4ade80; background: #0a1a0a; }
+        .badge-openrouter { border-color: #1e1e3a; color: #818cf8; background: #0a0a1a; }
+        .badge-silicon { border-color: #3a1e1e; color: #f87171; background: #1a0a0a; }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col text-sm">
+
+    <!-- Header -->
+    <header class="border-b border-[#1a1a1a] px-6 h-14 flex items-center justify-between sticky top-0 bg-black z-50">
+        <div class="flex items-center gap-8">
+            <div class="flex items-center gap-2.5">
+                <div class="w-3.5 h-3.5 bg-white"></div>
+                <span class="font-semibold tracking-tight">Zeno<span class="text-[#555] font-normal">/Admin</span></span>
+            </div>
+
+            <nav class="flex gap-6 h-14" id="main-nav">
+                <button onclick="switchTab('dashboard')" id="tab-dashboard" class="tab-active h-full font-medium text-sm transition-colors">Overview</button>
+                <button onclick="switchTab('live')" id="tab-live" class="tab-inactive h-full text-sm transition-colors">Telemetry</button>
+                <button onclick="switchTab('config')" id="tab-config" class="tab-inactive h-full text-sm transition-colors">Configuration</button>
+            </nav>
+        </div>
+        <div class="flex items-center gap-3 mono text-[11px] text-[#555]">
+            <span class="flex items-center gap-2">
+                <span class="dot dot-green"></span>
+                SYSTEM ONLINE
+            </span>
+            <span class="text-[#333]">v3.1</span>
+        </div>
+    </header>
+
+    <!-- Main -->
+    <main class="flex-1 w-full max-w-6xl mx-auto p-6 md:p-10">
+
+        <!-- DASHBOARD TAB -->
+        <div id="view-dashboard" class="space-y-8">
+            <div class="grid grid-cols-3 gap-3">
+                <div class="border border-[#1a1a1a] p-5 bg-[#030303] flex flex-col justify-between h-28">
+                    <span class="mono text-[10px] uppercase tracking-widest text-[#555]">Throughput / 1H</span>
+                    <span class="mono text-3xl tracking-tight" id="stat-req">--</span>
+                </div>
+                <div class="border border-[#1a1a1a] p-5 bg-[#030303] flex flex-col justify-between h-28">
+                    <span class="mono text-[10px] uppercase tracking-widest text-[#555]">Avg Latency</span>
+                    <div class="flex items-baseline gap-1">
+                        <span class="mono text-3xl tracking-tight" id="stat-lat">--</span>
+                        <span class="mono text-[#555] text-xs">ms</span>
+                    </div>
+                </div>
+                <div class="border border-[#1a1a1a] p-5 bg-[#030303] flex flex-col justify-between h-28">
+                    <span class="mono text-[10px] uppercase tracking-widest text-[#555]">Router Interventions</span>
+                    <span class="mono text-3xl tracking-tight" id="stat-fall">--</span>
+                </div>
+            </div>
+
+            <div>
+                <h2 class="mono text-[10px] uppercase tracking-widest text-[#555] mb-4">Routing Pool</h2>
+                <div class="border border-[#1a1a1a] overflow-x-auto">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-[#030303]">
+                            <tr>
+                                <th class="pl-5 py-3">Model Identifier</th>
+                                <th class="py-3">Requests</th>
+                                <th class="py-3">State</th>
+                            </tr>
+                        </thead>
+                        <tbody id="model-table" class="mono text-xs"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- TELEMETRY TAB -->
+        <div id="view-live" class="hidden space-y-4">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="mono text-[10px] uppercase tracking-widest text-[#555]">Live Request Stream</h2>
+                <button onclick="fetchLive()" class="mono px-4 py-1.5 border border-[#222] bg-[#050505] hover:bg-white hover:text-black text-[11px] transition-colors">REFRESH</button>
+            </div>
+            <div class="border border-[#1a1a1a] overflow-x-auto">
+                <table class="w-full text-left border-collapse whitespace-nowrap">
+                    <thead class="bg-[#030303]">
+                        <tr>
+                            <th class="pl-5 py-3">Timestamp</th>
+                            <th class="py-3">Session</th>
+                            <th class="py-3">Model</th>
+                            <th class="py-3 text-right">Latency</th>
+                            <th class="py-3 text-center">Fallback</th>
+                            <th class="pr-5 py-3 text-right">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="live-table" class="mono text-xs"></tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- CONFIGURATION TAB -->
+        <div id="view-config" class="hidden space-y-8">
+
+            <!-- ── TIER CONFIGURATION ───────────────────────────────── -->
+            <div class="space-y-3">
+                <div class="flex items-baseline justify-between">
+                    <div>
+                        <h2 class="mono text-[10px] uppercase tracking-widest text-[#555]">Model Tier Assignments</h2>
+                        <p class="text-xs text-[#444] mt-1">Reassign which model runs on each tier. Changes take effect immediately on the next request.</p>
+                    </div>
+                    <span id="tiers-status" class="mono text-[10px] text-[#444]"></span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3" id="tier-cards">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+
+            <!-- ── SYSTEM PROMPT / RUNTIME CONFIG ──────────────────── -->
+            <div class="space-y-3">
+                <div>
+                    <h2 class="mono text-[10px] uppercase tracking-widest text-[#555]">Runtime Configuration</h2>
+                    <p class="text-xs text-[#444] mt-1">System prompt, token limits, and memory window. Saved to database — applies immediately.</p>
+                </div>
+
+                <div class="border border-[#1a1a1a] relative focus-within:border-[#2a2a2a] transition-colors">
+                    <div class="absolute top-0 right-0 px-3 py-1.5 border-b border-l border-[#1a1a1a] bg-[#050505] mono text-[9px] uppercase text-[#444]">app_config</div>
+                    <textarea id="config-editor" class="w-full h-64 p-5 pt-10 text-sm leading-relaxed"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-3">
+                    <button onclick="fetchConfig()" class="px-5 py-2 border border-[#222] hover:bg-[#0f0f0f] mono text-[11px] transition-colors">Revert</button>
+                    <button onclick="saveConfig()" class="px-5 py-2 bg-white text-black hover:bg-[#e5e5e5] mono text-[11px] transition-colors font-medium">Deploy Config</button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast -->
+    <div id="toast"></div>
+
+    <script>
+    // ── Utilities ─────────────────────────────────────────────────────────
+    function toast(msg, type = 'success') {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.className = 'show ' + type;
+        clearTimeout(el._t);
+        el._t = setTimeout(() => { el.className = ''; }, 2800);
+    }
+
+    function providerBadge(provider) {
+        const cls = {
+            groq: 'badge-groq',
+            openrouter: 'badge-openrouter',
+            silicon: 'badge-silicon'
+        }[provider] || '';
+        return `<span class="badge ${cls}">${provider}</span>`;
+    }
+
+    // ── Tab switching ─────────────────────────────────────────────────────
+    function switchTab(tabId) {
+        ['dashboard', 'live', 'config'].forEach(id => {
+            document.getElementById(`view-${id}`).classList.add('hidden');
+            const btn = document.getElementById(`tab-${id}`);
+            btn.className = 'tab-inactive h-full text-sm transition-colors';
+        });
+        document.getElementById(`view-${tabId}`).classList.remove('hidden');
+        const activeBtn = document.getElementById(`tab-${tabId}`);
+        activeBtn.className = 'tab-active h-full font-medium text-sm transition-colors';
+
+        if (tabId === 'dashboard') fetchStats();
+        if (tabId === 'live') fetchLive();
+        if (tabId === 'config') fetchConfig();
+    }
+
+    // ── Dashboard ─────────────────────────────────────────────────────────
+    async function fetchStats() {
+        try {
+            const data = await (await fetch('/api/admin/stats')).json();
+            document.getElementById('stat-req').textContent  = data.req_last_hour;
+            document.getElementById('stat-lat').textContent  = Math.round(data.avg_latency);
+            document.getElementById('stat-fall').textContent = data.fallback_count;
+            document.getElementById('model-table').innerHTML = data.model_distribution.map(m => `
+                <tr>
+                    <td class="pl-5 py-3">${m.model}</td>
+                    <td class="py-3">${m.count}</td>
+                    <td class="py-3"><span class="flex items-center gap-1.5"><span class="dot dot-green"></span>ACTIVE</span></td>
+                </tr>
+            `).join('') || `<tr><td colspan="3" class="pl-5 py-6 text-[#444]">No data yet.</td></tr>`;
+        } catch(e) { console.error(e); }
+    }
+
+    // ── Telemetry ─────────────────────────────────────────────────────────
+    async function fetchLive() {
+        try {
+            const data = await (await fetch('/api/admin/requests/live')).json();
+            document.getElementById('live-table').innerHTML = data.map(r => `
+                <tr>
+                    <td class="pl-5 py-3 text-[#555]">${new Date(r.time * 1000).toISOString().replace('T',' ').split('.')[0]}</td>
+                    <td class="py-3 text-[#666] truncate max-w-[100px]">${r.session.slice(0,8)}…</td>
+                    <td class="py-3 max-w-[200px] truncate">${r.model}</td>
+                    <td class="py-3 text-right">${Math.round(r.latency)}ms</td>
+                    <td class="py-3 text-center">${r.fallback ? '<span class="mono text-[10px] border border-[#333] px-2 py-0.5 text-[#888]">ROUTED</span>' : '<span class="text-[#333]">—</span>'}</td>
+                    <td class="pr-5 py-3 text-right ${r.status==='success' ? 'text-[#555]' : 'text-red-500'}">${r.status === 'success' ? '200 OK' : 'ERR'}</td>
+                </tr>
+            `).join('') || `<tr><td colspan="6" class="pl-5 py-6 text-[#444]">No requests recorded yet.</td></tr>`;
+        } catch(e) { console.error(e); }
+    }
+
+    // ── Tier Cards ────────────────────────────────────────────────────────
+    const TIER_META = {
+        lite:         { label: 'Lite',         desc: 'Fastest — simple Q&A, quick tasks' },
+        smart:        { label: 'Smart',         desc: 'Default — balanced speed & quality' },
+        free_complex: { label: 'Free Complex',  desc: 'Large model — complex reasoning' },
+        most_complex: { label: 'Most Complex',  desc: 'Thinking model — best quality' },
+    };
+    const TIER_ORDER = ['lite', 'smart', 'free_complex', 'most_complex'];
+
+    let _allModels   = {};  // model_id → {provider, label, note}
+    let _tierCurrent = {};  // tier → model_id
+
+    async function fetchConfig() {
+        await Promise.all([loadTiers(), loadAppConfig()]);
+    }
+
+    async function loadTiers() {
+        try {
+            const [tiersRes, modelsRes] = await Promise.all([
+                fetch('/api/admin/tiers'),
+                fetch('/api/admin/available-models'),
+            ]);
+            const tiersData  = await tiersRes.json();
+            const modelsData = await modelsRes.json();
+
+            _tierCurrent = tiersData.tiers || {};
+            _allModels   = modelsData.models || {};
+
+            renderTierCards();
+            document.getElementById('tiers-status').textContent = 'Loaded from DB';
+            setTimeout(() => { document.getElementById('tiers-status').textContent = ''; }, 2000);
+        } catch(e) {
+            console.error(e);
+            toast('Failed to load tier config', 'error');
+        }
+    }
+
+    function renderTierCards() {
+        const container = document.getElementById('tier-cards');
+        container.innerHTML = TIER_ORDER.map(tier => {
+            const meta       = TIER_META[tier] || { label: tier, desc: '' };
+            const currentId  = _tierCurrent[tier] || '';
+            const currentMod = _allModels[currentId] || {};
+
+            // Build <option> list grouped by provider
+            const byProvider = {};
+            Object.entries(_allModels).forEach(([id, m]) => {
+                if (!byProvider[m.provider]) byProvider[m.provider] = [];
+                byProvider[m.provider].push({ id, ...m });
+            });
+            const providerOrder = ['groq', 'openrouter', 'silicon'];
+            let options = '';
+            providerOrder.forEach(prov => {
+                if (!byProvider[prov]) return;
+                options += `<optgroup label="${prov.toUpperCase()}">`;
+                byProvider[prov].forEach(m => {
+                    options += `<option value="${m.id}" ${m.id === currentId ? 'selected' : ''}>${m.label}</option>`;
+                });
+                options += `</optgroup>`;
+            });
+
+            return `
+            <div class="tier-card p-5 space-y-4" id="card-${tier}">
+                <div class="flex items-start justify-between">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="mono text-[10px] uppercase tracking-widest text-[#555]">Tier</span>
+                            <span class="mono text-xs text-white font-medium">${meta.label}</span>
+                        </div>
+                        <p class="text-xs text-[#444] mt-1">${meta.desc}</p>
+                    </div>
+                    <span id="tier-badge-${tier}">${currentMod.provider ? providerBadge(currentMod.provider) : ''}</span>
+                </div>
+
+                <div class="space-y-1.5">
+                    <label class="mono text-[9px] uppercase tracking-widest text-[#444]">Active Model</label>
+                    <select
+                        id="select-${tier}"
+                        class="w-full px-3 py-2.5 rounded-none"
+                        onchange="onTierChange('${tier}')"
+                    >${options}</select>
+                </div>
+
+                <div id="note-${tier}" class="mono text-[10px] text-[#444] leading-relaxed min-h-[2.5em]">
+                    ${currentMod.note || ''}
+                </div>
+
+                <div class="flex justify-end">
+                    <button
+                        onclick="saveTier('${tier}')"
+                        id="btn-${tier}"
+                        class="mono px-4 py-1.5 bg-white text-black hover:bg-[#e5e5e5] text-[11px] font-medium transition-colors"
+                    >Apply</button>
+                </div>
+            </div>`;
+        }).join('');
+    }
+
+    function onTierChange(tier) {
+        const selectEl = document.getElementById(`select-${tier}`);
+        const modelId  = selectEl.value;
+        const m        = _allModels[modelId] || {};
+        document.getElementById(`note-${tier}`).textContent = m.note || '';
+        document.getElementById(`tier-badge-${tier}`).innerHTML = m.provider ? providerBadge(m.provider) : '';
+    }
+
+    async function saveTier(tier) {
+        const modelId  = document.getElementById(`select-${tier}`).value;
+        const card     = document.getElementById(`card-${tier}`);
+        const btn      = document.getElementById(`btn-${tier}`);
+
+        btn.textContent  = 'Saving…';
+        btn.disabled     = true;
+        card.className   = card.className.replace('saved','').replace('saving','') + ' saving';
+
+        try {
+            const res = await fetch('/api/admin/tiers', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ tier, model_id: modelId }),
+            });
+            if (!res.ok) throw new Error(await res.text());
+
+            _tierCurrent[tier] = modelId;
+            card.className = card.className.replace('saving','') + ' saved';
+            btn.textContent = 'Applied ✓';
+            toast(`${TIER_META[tier]?.label || tier} → ${_allModels[modelId]?.label || modelId}`, 'success');
+            setTimeout(() => {
+                card.className = card.className.replace(' saved','');
+                btn.textContent = 'Apply';
+                btn.disabled = false;
+            }, 2200);
+        } catch(e) {
+            card.className = card.className.replace(' saving','');
+            btn.textContent = 'Apply';
+            btn.disabled = false;
+            toast('Error: ' + e.message, 'error');
+        }
+    }
+
+    // ── App Config (JSON editor) ──────────────────────────────────────────
+    async function loadAppConfig() {
+        try {
+            const data = await (await fetch('/api/admin/config')).json();
+            document.getElementById('config-editor').value = JSON.stringify(data, null, 2);
+        } catch(e) { console.error(e); }
+    }
+
+    async function saveConfig() {
+        const editor = document.getElementById('config-editor');
+        const btn = document.querySelector('button[onclick="saveConfig()"]');
+        try {
+            const parsed = JSON.parse(editor.value);
+            btn.textContent = 'Deploying…';
+            btn.disabled = true;
+            const res = await fetch('/api/admin/config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(parsed),
+            });
+            if (!res.ok) throw new Error(await res.text());
+            toast('Config deployed successfully', 'success');
+            btn.textContent = 'Deployed ✓';
+            setTimeout(() => { btn.textContent = 'Deploy Config'; btn.disabled = false; }, 2000);
+        } catch(e) {
+            btn.textContent = 'Deploy Config';
+            btn.disabled = false;
+            if (e instanceof SyntaxError) {
+                toast('Invalid JSON — check syntax', 'error');
+            } else {
+                toast('Deploy failed: ' + e.message, 'error');
+            }
+        }
+    }
+
+    // ── Init ─────────────────────────────────────────────────────────────
+    fetchStats();
+    setInterval(fetchStats, 8000);
+    </script>
+</body>
+</html>
