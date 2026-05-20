@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import time
+from contextlib import asynccontextmanager
 from typing import Optional
 
 from dotenv import load_dotenv
@@ -66,7 +67,15 @@ ORIGINS = (
 # ---------------------------------------------------------------------------
 limiter = Limiter(key_func=get_remote_address, default_limits=[RATE_LIMIT])
 
-app = FastAPI(title="ZenoAI Backend", version="3.1.0")
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await db.init_db()
+    logger.info("ZenoAI v3.1 started — DB: %s", "connected" if db._db_available() else "disabled")
+    yield
+
+
+app = FastAPI(title="ZenoAI Backend", version="3.1.0", lifespan=lifespan)
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
@@ -76,12 +85,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-
-@app.on_event("startup")
-async def startup():
-    await db.init_db()
-    logger.info("ZenoAI v3.1 started — DB: %s", "connected" if db._db_available() else "disabled")
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +145,7 @@ async def health():
 @app.get("/providers")
 async def providers():
     return {
-        "silicon":    {"available": silicon.is_available(),    "capabilities": ["vision", "image_gen"]},
+        "silicon":    {"available": silicon.is_available(),       "capabilities": ["vision", "image_gen"]},
         "groq":       {"available": groq_provider.is_available(), "capabilities": ["text"], "tiers": ["lite", "smart"]},
         "openrouter": {"available": openrouter_provider.is_available(), "capabilities": ["text"], "tiers": ["free_complex", "most_complex"]},
     }
@@ -235,8 +238,8 @@ async def chat_endpoint(
         user_question    = body.get("question") or user_message or "Please analyze this image."
         composed_content = [{"type": "text", "text": user_question}]
         if image:
-            img_bytes  = await image.read()
-            image_b64  = base64.b64encode(img_bytes).decode()
+            img_bytes = await image.read()
+            image_b64 = base64.b64encode(img_bytes).decode()
             composed_content.append({"type": "image", "image_base64": image_b64})
         vision_messages = [{"role": "user", "content": composed_content}]
         try:
@@ -284,7 +287,7 @@ async def chat_endpoint(
 
 
 # ---------------------------------------------------------------------------
-# Admin endpoints  (mirrors zenoai-main's /api/admin/*)
+# Admin endpoints
 # ---------------------------------------------------------------------------
 
 @app.get("/api/admin/stats")
@@ -311,18 +314,13 @@ async def admin_update_config(request: Request):
 
 @app.get("/api/admin/tiers")
 async def admin_get_tiers():
-    """Returns current tier→model assignments from DB."""
     tier_cfg = await db.get_tier_config()
     return {"tiers": tier_cfg}
 
 
 @app.post("/api/admin/tiers")
 async def admin_update_tiers(request: Request):
-    """
-    Body: { "tier": "lite", "model_id": "openai/gpt-oss-20b" }
-    Updates a single tier's assigned model in DB.
-    """
-    body = await request.json()
+    body     = await request.json()
     tier     = body.get("tier", "").strip()
     model_id = body.get("model_id", "").strip()
     if not tier or not model_id:
@@ -336,12 +334,11 @@ async def admin_update_tiers(request: Request):
 
 @app.get("/api/admin/available-models")
 async def admin_available_models():
-    """All models that can be assigned to tiers via the Admin UI."""
     return {"models": available_models_info()}
 
 
 # ---------------------------------------------------------------------------
-# Admin UI  (served from admin.html in this directory)
+# Admin UI
 # ---------------------------------------------------------------------------
 @app.get("/admin", response_class=HTMLResponse)
 async def admin_dashboard():
