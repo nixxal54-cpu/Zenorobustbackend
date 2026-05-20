@@ -42,11 +42,11 @@ async def init_db():
         return
 
     _pool = await asyncpg.create_pool(
-    DATABASE_URL,
-    min_size=1,
-    max_size=10,
-    ssl="require",
-)
+        DATABASE_URL,
+        min_size=1,
+        max_size=10,
+        ssl="require",
+    )
     async with _pool.acquire() as db:
         await db.execute("""
             CREATE TABLE IF NOT EXISTS sessions (
